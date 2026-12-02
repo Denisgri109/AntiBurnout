@@ -253,9 +253,9 @@ async def get_timer(db: Annotated[AsyncSession, Depends(get_db)], current_user: 
     global desk_user_id
     desk_user_id = current_user.id
 
-    result = await db.execute(select(models.Session).where(models.Session.user_id == current_user.id).where(models.Session.status == "active"))
+    result = await db.execute(select(models.Session).where(models.Session.status == "active").order_by(models.Session.id.desc()))
     session = result.scalars().first()
-    if not session:
+    if not session or session.user_id != current_user.id:
         return {"active": False, "seconds_left": 0}
 
     return {"active": True, "seconds_left": current_user.target_focus_min * 60 - get_focus_seconds(session)}
