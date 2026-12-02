@@ -227,18 +227,22 @@
 
 		async function pollTimer() {
 			const timerText = document.getElementById("timer-text");
+			const toast = document.getElementById("toast");
 			try {
 				const response = await fetch("/api/timer");
 				if (response.ok) {
 					const timer = await response.json();
 					if (!timer.active) {
 						timerText.textContent = "Sit down to start";
+						toast.classList.remove("show");
 					} else if (timer.seconds_left > 0) {
 						const minutes = Math.floor(timer.seconds_left / 60);
 						const seconds = String(timer.seconds_left % 60).padStart(2, "0");
 						timerText.textContent = `in ${minutes}:${seconds}`;
+						toast.classList.remove("show");
 					} else {
 						timerText.textContent = "Take a break now";
+						toast.classList.add("show");
 					}
 				} else {
 					timerText.textContent = "Timer unavailable";
