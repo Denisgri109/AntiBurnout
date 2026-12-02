@@ -90,10 +90,10 @@
 					<div class="stats">
 						<div class="stat"><strong>28 h</strong><span>TRACKED THIS WEEK</span></div>
 						<div class="stat"><strong>18</strong><span>BREAKS COMPLETED</span></div>
-						<div class="stat"><strong>30 m</strong><span>REMINDER AFTER</span></div>
+						<div class="stat"><strong>{{ user.target_focus_min }} m</strong><span>REMINDER AFTER</span></div>
 					</div>
 					<div class="break-card">
-						<h3>Next reminder<br /><em>in 08 minutes</em></h3>
+						<h3>Next reminder<br /><em id="timer-text">Sit down to start</em></h3>
 						<p>Your Anti-Burnout sensor noticed a long stretch of stillness</p><button id="pause-button"
 							type="button">Pause reminders</button>
 					</div>
@@ -225,6 +225,29 @@
 			}
 		}
 
+		async function pollTimer() {
+			const timerText = document.getElementById("timer-text");
+			try {
+				const response = await fetch("/api/timer");
+				if (response.ok) {
+					const timer = await response.json();
+					if (!timer.active) {
+						timerText.textContent = "Sit down to start";
+					} else if (timer.seconds_left > 0) {
+						const minutes = Math.floor(timer.seconds_left / 60);
+						const seconds = String(timer.seconds_left % 60).padStart(2, "0");
+						timerText.textContent = `in ${minutes}:${seconds}`;
+					} else {
+						timerText.textContent = "Take a break now";
+					}
+				} else {
+					timerText.textContent = "Timer unavailable";
+				}
+			} catch (error) {
+				timerText.textContent = "Timer unavailable";
+			}
+		}
+
 		document.querySelectorAll('.sensor-test-button').forEach(button => {
 			button.addEventListener('click', async () => {
 				const res = await fetch(`/api/actuator/${button.dataset.device}/${button.dataset.action}`, { method: 'POST' });
@@ -238,6 +261,8 @@
 		updateDashboardDateTime();
 		setInterval(pollDashboardSensorStatus, 1000);
 		pollDashboardSensorStatus();
+		setInterval(pollTimer, 1000);
+		pollTimer();
 	</script>
 </body>
 

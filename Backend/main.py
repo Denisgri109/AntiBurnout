@@ -109,6 +109,7 @@ async def verify_pi(request: Request):
 SENSOR_TOPIC = "antiburnout/sensors/data"
 CONTROL_TOPIC = "antiburnout/actuators/control"
 PI_TIMEOUT_SECONDS = 5
+SEAT_EMPTY_SECONDS = 30
 
 pi_status = {
     "is_connected": False,
@@ -122,6 +123,9 @@ pi_status = {
 }
 
 last_reading_time = 0.0
+desk_user_id = None
+last_seated_time = 0.0
+reminder_sent = False
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -138,6 +142,7 @@ def on_message(client, userdata, msg):
         pi_status.update(json.loads(msg.payload))
     except (ValueError, TypeError):
         return
+    asyncio.run_coroutine_threadsafe(update_timer(pi_status["pressure_detected"]), userdata)
     asyncio.run_coroutine_threadsafe(save_sensor_log(pi_status["pressure_detected"], pi_status["motion_detected"]), userdata)
     pi_status["is_connected"] = True
     pi_status["error_message"] = None
@@ -171,6 +176,54 @@ async def save_sensor_log(pressure_detected, motion_detected):
         await db.commit()
 
 
+def get_focus_seconds(session):
+    start_time = datetime.strptime(session.start_time, "%Y-%m-%d %H:%M:%S")
+    return int((datetime.now() - start_time).total_seconds())
+
+
+async def update_timer(pressure_detected):
+    global last_seated_time, reminder_sent
+    if pressure_detected:
+        last_seated_time = time.monotonic()
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(models.Session).where(models.Session.status == "active").order_by(models.Session.id.desc()))
+        session = result.scalars().first()
+        if not session:
+            if pressure_detected and desk_user_id:
+                new_session = models.Session(
+                    user_id=desk_user_id,
+                    start_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    status="active",
+                )
+                db.add(new_session)
+                await db.commit()
+                reminder_sent = False
+            return
+
+        if time.monotonic() - last_seated_time > SEAT_EMPTY_SECONDS:
+            session.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            session.duration_minutes = get_focus_seconds(session) // 60
+            session.status = "completed"
+            await db.commit()
+            return
+
+        result = await db.execute(select(models.User).where(models.User.id == session.user_id))
+        user = result.scalars().first()
+        if not reminder_sent and get_focus_seconds(session) >= user.target_focus_min * 60:
+            mqtt_client.publish(f"{CONTROL_TOPIC}/led", json.dumps({"action": "blink"}))
+            mqtt_client.publish(f"{CONTROL_TOPIC}/buzzer", json.dumps({"action": "beep"}))
+            new_alert = models.Alert(
+                session_id=session.id,
+                timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                alert_type="break_reminder",
+                actuator_triggered="led,buzzer",
+            )
+            db.add(new_alert)
+            await db.commit()
+            reminder_sent = True
+
+
 mqtt_client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 if MQTT_USER and MQTT_PASSWORD:
     mqtt_client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
@@ -193,6 +246,19 @@ async def control_actuator(device: str, action: str, current_user: Annotated[mod
         )
     mqtt_client.publish(f"{CONTROL_TOPIC}/{device}", json.dumps({"action": action}))
     return {"status": "ok", "device": device, "action": action}
+
+
+@app.get("/api/timer")
+async def get_timer(db: Annotated[AsyncSession, Depends(get_db)], current_user: Annotated[models.User, Depends(get_current_user)]):
+    global desk_user_id
+    desk_user_id = current_user.id
+
+    result = await db.execute(select(models.Session).where(models.Session.user_id == current_user.id).where(models.Session.status == "active"))
+    session = result.scalars().first()
+    if not session:
+        return {"active": False, "seconds_left": 0}
+
+    return {"active": True, "seconds_left": current_user.target_focus_min * 60 - get_focus_seconds(session)}
 
 # ---------------------------------------------------------------------------
 # Template / Page Routes

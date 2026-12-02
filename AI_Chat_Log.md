@@ -7,6 +7,7 @@
 ### https://share.gemini.google/puuO81RZVAU0 - Deploying AntiBurnout FastAPI on Oracle Cloudflare
 ### https://share.gemini.google/7s1AGzP3OPK9 - Securing the website and Pi connection
 ### https://share.gemini.google/aib0OpQPSIAS - Architecture Design
+### Used claude to help implement the timer function. Unable to share link due to it being a local chat. 
 
 ## 3. Gvidonas
 ### https://share.gemini.google/YpBIaU8z3ZXr
