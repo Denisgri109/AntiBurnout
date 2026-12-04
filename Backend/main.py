@@ -273,6 +273,47 @@ async def pause_reminders():
     reminders_paused = not reminders_paused
     return {"paused": reminders_paused}
 
+
+def get_reminders_by_day(sessions):
+    ordered = sorted(sessions, key=lambda s: s.start_time or "")
+    by_day = {}
+
+    for i, session in enumerate(ordered):
+        logs = sorted(session.sensor_logs, key=lambda l: l.timestamp or "")
+        for alert in session.alerts:
+            ts = alert.timestamp or session.start_time or ""
+            day = ts[:10]
+            got_up_idx = next(
+                (j for j, l in enumerate(logs) if l.pressure_detected == 0 and (l.timestamp or "") >= ts),
+                None,
+            )
+            got_up = logs[got_up_idx].timestamp if got_up_idx is not None else session.end_time
+
+            sat_down = None
+            if got_up_idx is not None:
+                sat_down = next(
+                    (l.timestamp for l in logs[got_up_idx + 1:] if l.pressure_detected == 1),
+                    None,
+                )
+            if not sat_down and got_up:
+                sat_down = next(
+                    (s.start_time for s in ordered[i + 1:] if (s.start_time or "")[:10] == day and (s.start_time or "") >= got_up),
+                    None,
+                )
+
+            by_day.setdefault(day, []).append({
+                "time": ts[11:16],
+                "started": session.start_time[11:16] if session.start_time else "—",
+                "got_up": got_up[11:16] if got_up else ("Still seated" if session.status == "active" else "—"),
+                "sat_down": sat_down[11:16] if sat_down else "—",
+            })
+
+    return [
+        {"day": day, "reminders": sorted(items, key=lambda r: r["time"], reverse=True)}
+        for day, items in sorted(by_day.items(), reverse=True)
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Template / Page Routes
 # ---------------------------------------------------------------------------
@@ -321,7 +362,14 @@ async def dashboard_page(
     completed_tasks: Annotated[list[str] | None, Query()] = None,
 ):
 
-    result = await db.execute(select(models.Session).where(models.Session.user_id == current_user.id).options(selectinload(models.Session.alerts)))
+    result = await db.execute(
+        select(models.Session)
+        .where(models.Session.user_id == current_user.id)
+        .options(
+            selectinload(models.Session.alerts),
+            selectinload(models.Session.sensor_logs),
+        )
+    )
     sessions = result.scalars().all()
 
     minutes_tracked = 0
@@ -337,6 +385,7 @@ async def dashboard_page(
         {
             "user": current_user,
             "sessions": sessions,
+            "reminder_days": get_reminders_by_day(sessions),
             "minutes_tracked": minutes_tracked,
             "breaks_completed": breaks_completed,
             "title": "User Dashboard",

@@ -6,7 +6,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<meta name="description" content="Anti-Burnout sensor dashboard for healthier screen-time rhythms" />
 	<title>Anti-Burnout / Dashboard</title>
-	<link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=dashboard-redo" />
+	<link rel="stylesheet" href="{{ url_for('static', path='styles.css') }}?v=dashboard-reminders" />
 	<script src="{{ url_for('static', path='script.js') }}?v=dashboard-sensors" defer></script>
 	<link rel="icon" type="image/png" href="{{ url_for('static', path='Images/Picture1.png') }}" />
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -143,15 +143,32 @@
 			<div class="calendar-header">
 				<h2 id="calendar-title">Reminders</h2>
 			</div>
+			{% for group in reminder_days %}
 			<div class="day">
-				{% for session in sessions %}
-				{% for alert in session.alerts %}
-				<div class="event blue"><time>{{ alert.timestamp[11:16] }}</time><i class="event-bar"></i>
-					<div><small>{{ alert.timestamp[:10] }}</small><b>Time for a break</b></div>
+				<div class="day-heading"><span>{{ group.day }}</span><span>{{ group.reminders|length }}</span></div>
+				{% for r in group.reminders %}
+				<div class="event blue" tabindex="0">
+					<div class="event-summary">
+						<time>{{ r.time }}</time>
+						<i class="event-bar" aria-hidden="true"></i>
+						<div class="event-copy">
+							<small class="event-meta"><span>Started {{ r.started }}</span><span class="event-chevron" aria-hidden="true">▾</span></small>
+							<b>Time for a break</b>
+						</div>
+					</div>
+					<div class="event-details-wrap">
+						<dl class="event-details">
+							<div><dt>Started</dt><dd>{{ r.started }}</dd></div>
+							<div><dt>Got up</dt><dd>{{ r.got_up }}</dd></div>
+							<div><dt>Sat down</dt><dd>{{ r.sat_down }}</dd></div>
+						</dl>
+					</div>
 				</div>
 				{% endfor %}
-				{% endfor %}
 			</div>
+			{% else %}
+			<p class="calendar-empty">No reminders yet</p>
+			{% endfor %}
 		</aside>
 	</div>
 	<div class="toast" id="toast" role="status" aria-live="polite">Time to stand up and take a break</div>
