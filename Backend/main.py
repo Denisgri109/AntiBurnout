@@ -5,12 +5,14 @@ from contextlib import asynccontextmanager
 import asyncio
 import json
 import time
-import bcrypt
 import os
 import jwt
 import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
 
 from fastapi import FastAPI, Request, HTTPException, status, Depends, Form, Query
 from fastapi.staticfiles import StaticFiles
@@ -473,12 +475,15 @@ async def end_session(session_id: int, db: Annotated[AsyncSession, Depends(get_d
 
 
 
+password_hash = PasswordHash((Argon2Hasher(), BcryptHasher()))
+
+
 def get_password_hash(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return password_hash.hash(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    return password_hash.verify(plain_password, hashed_password)
 
 
 @app.exception_handler(StarletteHTTPException)
