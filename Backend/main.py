@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from Database import models, schemas
 from Database.database import AsyncSessionLocal, Base, engine, get_db
@@ -128,6 +129,7 @@ last_reading_time = 0.0
 desk_user_id = None
 last_seated_time = 0.0
 reminder_sent = False
+reminders_paused = False
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -212,7 +214,7 @@ async def update_timer(pressure_detected):
 
         result = await db.execute(select(models.User).where(models.User.id == session.user_id))
         user = result.scalars().first()
-        if not reminder_sent and get_focus_seconds(session) >= user.target_focus_min * 60:
+        if not reminder_sent and not reminders_paused and get_focus_seconds(session) >= user.target_focus_min * 60:
             mqtt_client.publish(f"{CONTROL_TOPIC}/led", json.dumps({"action": "blink"}))
             mqtt_client.publish(f"{CONTROL_TOPIC}/buzzer", json.dumps({"action": "beep"}))
             new_alert = models.Alert(
@@ -260,9 +262,16 @@ async def get_timer(db: Annotated[AsyncSession, Depends(get_db)], current_user: 
     result = await db.execute(select(models.Session).where(models.Session.status == "active").order_by(models.Session.id.desc()))
     session = result.scalars().first()
     if not session or session.user_id != current_user.id:
-        return {"active": False, "seconds_left": 0}
+        return {"active": False, "seconds_left": 0, "paused": reminders_paused}
 
-    return {"active": True, "seconds_left": current_user.target_focus_min * 60 - get_focus_seconds(session)}
+    return {"active": True, "seconds_left": current_user.target_focus_min * 60 - get_focus_seconds(session), "paused": reminders_paused}
+
+
+@app.post("/api/reminders/pause", dependencies=[Depends(get_current_user)])
+async def pause_reminders():
+    global reminders_paused
+    reminders_paused = not reminders_paused
+    return {"paused": reminders_paused}
 
 # ---------------------------------------------------------------------------
 # Template / Page Routes
@@ -312,8 +321,15 @@ async def dashboard_page(
     completed_tasks: Annotated[list[str] | None, Query()] = None,
 ):
 
-    result = await db.execute(select(models.Session).where(models.Session.user_id == current_user.id))
+    result = await db.execute(select(models.Session).where(models.Session.user_id == current_user.id).options(selectinload(models.Session.alerts)))
     sessions = result.scalars().all()
+
+    minutes_tracked = 0
+    breaks_completed = 0
+    for session in sessions:
+        if session.status == "completed" and session.duration_minutes:
+            minutes_tracked = minutes_tracked + session.duration_minutes
+            breaks_completed = breaks_completed + 1
 
     return templates.TemplateResponse(
         request,
@@ -321,6 +337,8 @@ async def dashboard_page(
         {
             "user": current_user,
             "sessions": sessions,
+            "minutes_tracked": minutes_tracked,
+            "breaks_completed": breaks_completed,
             "title": "User Dashboard",
             "selected_section": section,
             "completed_tasks": completed_tasks or [],

@@ -21,8 +21,8 @@
 		<aside class="sidebar">
 			<a class="brand" href="{{ url_for('home') }}"><span class="brand-mark">▮▮</span> Anti-Burnout</a>
 			<div class="profile">
-				<div class="profile-avatar" aria-hidden="true">{{ user.username[:2]|upper if user else "SC" }}</div>
-				<h2>{{ user.username if user else "Sarah Connor" }}</h2>
+				<div class="profile-avatar" aria-hidden="true">{{ user.username[:2]|upper }}</div>
+				<h2>{{ user.username }}</h2>
 			</div>
 			<nav class="nav" aria-label="Dashboard navigation">
 				<a href="{{ url_for('home') }}">Home</a>
@@ -43,7 +43,7 @@
 			<header class="topbar">
 				<div>
 					<p class="eyebrow" id="dashboard-date-time">Loading date and time</p>
-					<h1>Hello, {{ user.username if user else "Sarah" }}</h1>
+					<h1>Hello, {{ user.username }}</h1>
 					<p class="date">A calmer rhythm starts with noticing</p>
 				</div>
 			</header>
@@ -61,23 +61,14 @@
 					{% endfor %}
 				</div>
 				<div class="project-grid">
-					<article class="project orange"><span class="project-tag">Screen time</span><button
-							class="project-menu" aria-label="Screen time options">•••</button>
+					<article class="project orange"><span class="project-tag">Screen time</span>
 						<h3>Focused<br />today</h3>
-						<p><strong>30 mins</strong> left</p>
-						<div class="progress"><i style="width: 68%"></i></div>
 					</article>
-					<article class="project blue"><span class="project-tag">Breaks</span><button class="project-menu"
-							aria-label="Breaks options">•••</button>
+					<article class="project blue"><span class="project-tag">Breaks</span>
 						<h3>Good pace<br />so far</h3>
-						<p><strong>03</strong> breaks taken</p>
-						<div class="progress"><i style="width: 46%"></i></div>
 					</article>
-					<article class="project lilac"><span class="project-tag">Movement</span><button class="project-menu"
-							aria-label="Movement options">•••</button>
+					<article class="project lilac"><span class="project-tag">Movement</span>
 						<h3>Keep the<br />body moving</h3>
-						<p><strong>07</strong> movement signals</p>
-						<div class="progress"><i style="width: 73%"></i></div>
 					</article>
 				</div>
 			</section>
@@ -88,8 +79,8 @@
 						<h2 id="stats-title">Statistics</h2>
 					</div>
 					<div class="stats">
-						<div class="stat"><strong>28 h</strong><span>TRACKED THIS WEEK</span></div>
-						<div class="stat"><strong>18</strong><span>BREAKS COMPLETED</span></div>
+						<div class="stat"><strong>{{ minutes_tracked }} m</strong><span>TRACKED</span></div>
+						<div class="stat"><strong>{{ breaks_completed }}</strong><span>BREAKS COMPLETED</span></div>
 						<div class="stat"><strong>{{ user.target_focus_min }} m</strong><span>REMINDER AFTER</span></div>
 					</div>
 					<div class="break-card">
@@ -150,32 +141,16 @@
 
 		<aside class="calendar" aria-labelledby="calendar-title">
 			<div class="calendar-header">
-				<h2 id="calendar-title">Reminders</h2><button id="add-reminder" type="button"
-					aria-label="Add reminder">+</button>
+				<h2 id="calendar-title">Reminders</h2>
 			</div>
 			<div class="day">
-				<div class="day-heading"><span>Today / Oct 20</span><span>•••</span></div>
-				<div class="event blue"><time>10:00</time><i class="event-bar"></i>
-					<div><small>Anti-Burnout</small><b>Stand and stretch</b></div>
+				{% for session in sessions %}
+				{% for alert in session.alerts %}
+				<div class="event blue"><time>{{ alert.timestamp[11:16] }}</time><i class="event-bar"></i>
+					<div><small>{{ alert.timestamp[:10] }}</small><b>Time for a break</b></div>
 				</div>
-				<div class="event"><time>13:20</time><i class="event-bar"></i>
-					<div><small>Movement</small><b>Walk for two minutes</b></div>
-				</div>
-			</div>
-			<div class="day">
-				<div class="day-heading"><span>Tomorrow / Oct 21</span><span>•••</span></div>
-				<div class="event lilac"><time>10:00</time><i class="event-bar"></i>
-					<div><small>Screen rhythm</small><b>Look away</b></div>
-				</div>
-				<div class="event"><time>13:20</time><i class="event-bar"></i>
-					<div><small>Anti-Burnout</small><b>Take a real break</b></div>
-				</div>
-			</div>
-			<div class="day">
-				<div class="day-heading"><span>Friday / Oct 23</span><span>•••</span></div>
-				<div class="event blue"><time>11:00</time><i class="event-bar"></i>
-					<div><small>Movement</small><b>Meet yourself outside</b></div>
-				</div>
+				{% endfor %}
+				{% endfor %}
 			</div>
 		</aside>
 	</div>
@@ -228,11 +203,17 @@
 		async function pollTimer() {
 			const timerText = document.getElementById("timer-text");
 			const toast = document.getElementById("toast");
+			const pauseButton = document.getElementById("pause-button");
 			try {
 				const response = await fetch("/api/timer");
 				if (response.ok) {
 					const timer = await response.json();
-					if (!timer.active) {
+					pauseButton.textContent = "Pause reminders";
+					if (timer.paused) {
+						pauseButton.textContent = "Resume reminders";
+						timerText.textContent = "Reminders paused";
+						toast.classList.remove("show");
+					} else if (!timer.active) {
 						timerText.textContent = "Sit down to start";
 						toast.classList.remove("show");
 					} else if (timer.seconds_left > 0) {
@@ -260,6 +241,22 @@
 					alert(body.detail || 'Could not reach the Raspberry Pi');
 				}
 			});
+		});
+
+		const pauseButton = document.getElementById("pause-button");
+		pauseButton.addEventListener("click", async () => {
+			try {
+				const response = await fetch("/api/reminders/pause", {
+					method: "POST",
+				});
+				if (response.ok) {
+					pollTimer();
+				} else {
+					alert("Could not pause the reminders");
+				}
+			} catch (error) {
+				alert("Network error. Please check your connection and try again.");
+			}
 		});
 
 		updateDashboardDateTime();
