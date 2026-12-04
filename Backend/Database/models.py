@@ -11,7 +11,7 @@ class User(Base):
     username: Mapped[str | None] = mapped_column(String, nullable=True)
     email: Mapped[str | None] = mapped_column(String, unique=True, index=True, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String, nullable=True)
-    target_focus_min: Mapped[int | None] = mapped_column(Integer, nullable=True, default=25)
+    target_focus_min: Mapped[int | None] = mapped_column(Integer, nullable=True, default=45)
     target_break_min: Mapped[int | None] = mapped_column(Integer, nullable=True, default=5)
     daily_screen_limit_min: Mapped[int | None] = mapped_column(Integer, nullable=True, default=480)
     created_at: Mapped[datetime] = mapped_column(

@@ -3,7 +3,7 @@ CREATE TABLE user (
     username TEXT NOT NULL,
     email TEXT UNIQUE,
     password_hash TEXT,
-    target_focus_min INTEGER DEFAULT 25,
+    target_focus_min INTEGER DEFAULT 45,
     target_break_min INTEGER DEFAULT 5,
     daily_screen_limit_min INTEGER DEFAULT 480,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
