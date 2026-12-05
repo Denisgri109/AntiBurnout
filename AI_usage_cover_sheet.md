@@ -10,6 +10,8 @@
 **GCA2:**
 [GenAI_Declaration_Of_Use_Denis - GCA2.docx](https://github.com/user-attachments/files/34557113/GenAI_Declaration_Of_Use_Denis.-.GCA2.docx)
 
+**GCA3:**
+[GenAI_Declaration_Of_Use_Denis - GCA3.docx](https://github.com/user-attachments/files/35899822/GenAI_Declaration_Of_Use_Denis.-.GCA3.docx)
 
 ## 3. Gvidonas:
 [GenAI_Declaration_Of_Use_Template.docx](https://github.com/user-attachments/files/33312150/GenAI_Declaration_Of_Use_Template.docx)
