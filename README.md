@@ -74,6 +74,7 @@ Both clients enable TLS when `MQTT_PORT` is `8883`; otherwise, they connect with
 
 
 ## Fritizing Diagram
-<img width="2107" height="1107" alt="image" src="https://github.com/user-attachments/assets/f09418e7-c859-47c0-8faa-8d4304ea1dfc" />
+<img width="1594" height="735" alt="44image" src="https://github.com/user-attachments/assets/74f9940b-1754-4d4c-8781-7fc328f98f9d" />
+
 
 
