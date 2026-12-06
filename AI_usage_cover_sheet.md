@@ -1,6 +1,10 @@
 ## 1. Roman:
+**GCA1:**
 [~$nAI_Declaration_Of_Use_Template(4).docx](https://github.com/user-attachments/files/33312993/nAI_Declaration_Of_Use_Template.4.docx)
+**GCA2:**
 [M.S.GenAI_Declaration_Of_Use_Template.docx](https://github.com/user-attachments/files/34557772/M.S.GenAI_Declaration_Of_Use_Template.docx)
+
+**GCA3:**
 [GenAI_Declaration_Of_Use_Roman_GCA3.docx](https://github.com/user-attachments/files/35952607/GenAI_Declaration_Of_Use_Roman_GCA3.docx)
 
 ## 2. Denis:
