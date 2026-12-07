@@ -113,6 +113,7 @@ SENSOR_TOPIC = "antiburnout/sensors/data"
 CONTROL_TOPIC = "antiburnout/actuators/control"
 PI_TIMEOUT_SECONDS = 5
 SEAT_EMPTY_SECONDS = 30
+DEMO_FOCUS_SECONDS = 30  # Set to None to restore user.target_focus_min * 60
 
 pi_status = {
     "is_connected": False,
@@ -185,6 +186,12 @@ def get_focus_seconds(session):
     return int((datetime.now() - start_time).total_seconds())
 
 
+def get_target_focus_seconds(user):
+    if DEMO_FOCUS_SECONDS is not None:
+        return DEMO_FOCUS_SECONDS
+    return user.target_focus_min * 60
+
+
 async def update_timer(pressure_detected):
     global last_seated_time, reminder_sent
     if pressure_detected:
@@ -214,7 +221,7 @@ async def update_timer(pressure_detected):
 
         result = await db.execute(select(models.User).where(models.User.id == session.user_id))
         user = result.scalars().first()
-        if not reminder_sent and not reminders_paused and get_focus_seconds(session) >= user.target_focus_min * 60:
+        if user and not reminder_sent and not reminders_paused and get_focus_seconds(session) >= get_target_focus_seconds(user):
             mqtt_client.publish(f"{CONTROL_TOPIC}/led", json.dumps({"action": "blink"}))
             mqtt_client.publish(f"{CONTROL_TOPIC}/buzzer", json.dumps({"action": "beep"}))
             new_alert = models.Alert(
@@ -264,7 +271,7 @@ async def get_timer(db: Annotated[AsyncSession, Depends(get_db)], current_user: 
     if not session or session.user_id != current_user.id:
         return {"active": False, "seconds_left": 0, "paused": reminders_paused}
 
-    return {"active": True, "seconds_left": current_user.target_focus_min * 60 - get_focus_seconds(session), "paused": reminders_paused}
+    return {"active": True, "seconds_left": get_target_focus_seconds(current_user) - get_focus_seconds(session), "paused": reminders_paused}
 
 
 @app.post("/api/reminders/pause", dependencies=[Depends(get_current_user)])
@@ -302,6 +309,7 @@ def get_reminders_by_day(sessions):
                 )
 
             by_day.setdefault(day, []).append({
+                "_ts": ts,
                 "time": ts[11:16],
                 "started": session.start_time[11:16] if session.start_time else "—",
                 "got_up": got_up[11:16] if got_up else ("Still seated" if session.status == "active" else "—"),
@@ -309,9 +317,66 @@ def get_reminders_by_day(sessions):
             })
 
     return [
-        {"day": day, "reminders": sorted(items, key=lambda r: r["time"], reverse=True)}
+        {
+            "day": day,
+            "reminders": [
+                {k: v for k, v in r.items() if k != "_ts"}
+                for r in sorted(items, key=lambda r: r["_ts"], reverse=True)
+            ],
+        }
         for day, items in sorted(by_day.items(), reverse=True)
     ]
+
+
+async def get_dashboard_summary(db: AsyncSession, current_user: models.User):
+    result = await db.execute(
+        select(models.Session)
+        .where(models.Session.user_id == current_user.id)
+        .options(
+            selectinload(models.Session.alerts),
+            selectinload(models.Session.sensor_logs),
+        )
+    )
+    sessions = result.scalars().all()
+
+    minutes_tracked = 0
+    breaks_completed = 0
+    for session in sessions:
+        if session.status == "completed" and session.duration_minutes:
+            minutes_tracked = minutes_tracked + session.duration_minutes
+            breaks_completed = breaks_completed + 1
+
+    latest_session = max(sessions, key=lambda s: s.id) if sessions else None
+    return {
+        "sessions": sessions,
+        "latest_session": latest_session,
+        "reminder_days": get_reminders_by_day(sessions),
+        "minutes_tracked": minutes_tracked,
+        "breaks_completed": breaks_completed,
+    }
+
+
+@app.get("/api/dashboard-data")
+async def get_dashboard_data(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[models.User, Depends(get_current_user)],
+):
+    summary = await get_dashboard_summary(db, current_user)
+    latest = summary["latest_session"]
+    return {
+        "latest_session": (
+            {
+                "id": latest.id,
+                "start_time": latest.start_time,
+                "status": latest.status,
+            }
+            if latest
+            else None
+        ),
+        "reminder_days": summary["reminder_days"],
+        "minutes_tracked": summary["minutes_tracked"],
+        "breaks_completed": summary["breaks_completed"],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -362,32 +427,26 @@ async def dashboard_page(
     completed_tasks: Annotated[list[str] | None, Query()] = None,
 ):
 
-    result = await db.execute(
-        select(models.Session)
-        .where(models.Session.user_id == current_user.id)
-        .options(
-            selectinload(models.Session.alerts),
-            selectinload(models.Session.sensor_logs),
-        )
-    )
-    sessions = result.scalars().all()
+    summary = await get_dashboard_summary(db, current_user)
 
-    minutes_tracked = 0
-    breaks_completed = 0
-    for session in sessions:
-        if session.status == "completed" and session.duration_minutes:
-            minutes_tracked = minutes_tracked + session.duration_minutes
-            breaks_completed = breaks_completed + 1
+    target_focus_seconds = get_target_focus_seconds(current_user)
+    reminder_after = (
+        f"{target_focus_seconds} s"
+        if target_focus_seconds < 60
+        else f"{target_focus_seconds // 60} m"
+    )
 
     return templates.TemplateResponse(
         request,
         "dashboard.html",
         {
             "user": current_user,
-            "sessions": sessions,
-            "reminder_days": get_reminders_by_day(sessions),
-            "minutes_tracked": minutes_tracked,
-            "breaks_completed": breaks_completed,
+            "sessions": summary["sessions"],
+            "latest_session": summary["latest_session"],
+            "reminder_days": summary["reminder_days"],
+            "minutes_tracked": summary["minutes_tracked"],
+            "breaks_completed": summary["breaks_completed"],
+            "reminder_after": reminder_after,
             "title": "User Dashboard",
             "selected_section": section,
             "completed_tasks": completed_tasks or [],

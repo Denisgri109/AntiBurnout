@@ -53,12 +53,14 @@
 					<h2 id="projects-title">Your rhythm</h2>
 				</div>
 				<div class="session-history">
-				<h3>Recent Sessions</h3>
-					{% for s in sessions %}
-						<p>Session #{{ s.id }} — Started: {{ s.start_time }} (Status: {{ s.status }})</p>
-					{% else %}
-							<p>No desk sessions recorded yet</p>
-					{% endfor %}
+					<h3>Most Recent Session</h3>
+					<p id="latest-session-text">
+						{% if latest_session %}
+							Session #{{ latest_session.id }} — Started: {{ latest_session.start_time }} (Status: {{ latest_session.status }})
+						{% else %}
+							No desk sessions recorded yet
+						{% endif %}
+					</p>
 				</div>
 				<div class="project-grid">
 					<article class="project orange"><span class="project-tag">Screen time</span>
@@ -79,9 +81,9 @@
 						<h2 id="stats-title">Statistics</h2>
 					</div>
 					<div class="stats">
-						<div class="stat"><strong>{{ minutes_tracked }} m</strong><span>TRACKED</span></div>
-						<div class="stat"><strong>{{ breaks_completed }}</strong><span>BREAKS COMPLETED</span></div>
-						<div class="stat"><strong>{{ user.target_focus_min }} m</strong><span>REMINDER AFTER</span></div>
+						<div class="stat"><strong id="minutes-tracked">{{ minutes_tracked }} m</strong><span>TRACKED</span></div>
+						<div class="stat"><strong id="breaks-completed">{{ breaks_completed }}</strong><span>BREAKS COMPLETED</span></div>
+						<div class="stat"><strong>{{ reminder_after }}</strong><span>REMINDER AFTER</span></div>
 					</div>
 					<div class="break-card">
 						<h3>Next reminder<br /><em id="timer-text">Sit down to start</em></h3>
@@ -143,32 +145,34 @@
 			<div class="calendar-header">
 				<h2 id="calendar-title">Reminders</h2>
 			</div>
-			{% for group in reminder_days %}
-			<div class="day">
-				<div class="day-heading"><span>{{ group.day }}</span><span>{{ group.reminders|length }}</span></div>
-				{% for r in group.reminders %}
-				<div class="event blue" tabindex="0">
-					<div class="event-summary">
-						<time>{{ r.time }}</time>
-						<i class="event-bar" aria-hidden="true"></i>
-						<div class="event-copy">
-							<small class="event-meta"><span>Started {{ r.started }}</span><span class="event-chevron" aria-hidden="true">▾</span></small>
-							<b>Time for a break</b>
+			<div id="reminders-list">
+				{% for group in reminder_days %}
+				<div class="day">
+					<div class="day-heading"><span>{{ group.day }}</span><span>{{ group.reminders|length }}</span></div>
+					{% for r in group.reminders %}
+					<div class="event blue" tabindex="0">
+						<div class="event-summary">
+							<time>{{ r.time }}</time>
+							<i class="event-bar" aria-hidden="true"></i>
+							<div class="event-copy">
+								<small class="event-meta"><span>Started {{ r.started }}</span><span class="event-chevron" aria-hidden="true">▾</span></small>
+								<b>Time for a break</b>
+							</div>
+						</div>
+						<div class="event-details-wrap">
+							<dl class="event-details">
+								<div><dt>Started</dt><dd>{{ r.started }}</dd></div>
+								<div><dt>Got up</dt><dd>{{ r.got_up }}</dd></div>
+								<div><dt>Sat down</dt><dd>{{ r.sat_down }}</dd></div>
+							</dl>
 						</div>
 					</div>
-					<div class="event-details-wrap">
-						<dl class="event-details">
-							<div><dt>Started</dt><dd>{{ r.started }}</dd></div>
-							<div><dt>Got up</dt><dd>{{ r.got_up }}</dd></div>
-							<div><dt>Sat down</dt><dd>{{ r.sat_down }}</dd></div>
-						</dl>
-					</div>
+					{% endfor %}
 				</div>
+				{% else %}
+				<p class="calendar-empty">No reminders yet</p>
 				{% endfor %}
 			</div>
-			{% else %}
-			<p class="calendar-empty">No reminders yet</p>
-			{% endfor %}
 		</aside>
 	</div>
 	<div class="toast" id="toast" role="status" aria-live="polite">Time to stand up and take a break</div>
@@ -276,11 +280,133 @@
 			}
 		});
 
+		let lastRemindersKey = JSON.stringify({{ reminder_days | tojson }});
+
+		function createDetailRow(label, value) {
+			const row = document.createElement("div");
+			const dt = document.createElement("dt");
+			dt.textContent = label;
+			const dd = document.createElement("dd");
+			dd.textContent = value;
+			row.append(dt, dd);
+			return row;
+		}
+
+		function renderReminders(reminderDays) {
+			const container = document.getElementById("reminders-list");
+			if (!container) return;
+
+			container.innerHTML = "";
+			if (!reminderDays || reminderDays.length === 0) {
+				const empty = document.createElement("p");
+				empty.className = "calendar-empty";
+				empty.textContent = "No reminders yet";
+				container.appendChild(empty);
+				return;
+			}
+
+			for (const group of reminderDays) {
+				const dayEl = document.createElement("div");
+				dayEl.className = "day";
+
+				const heading = document.createElement("div");
+				heading.className = "day-heading";
+				const daySpan = document.createElement("span");
+				daySpan.textContent = group.day;
+				const countSpan = document.createElement("span");
+				countSpan.textContent = String(group.reminders.length);
+				heading.append(daySpan, countSpan);
+				dayEl.appendChild(heading);
+
+				for (const r of group.reminders) {
+					const eventEl = document.createElement("div");
+					eventEl.className = "event blue";
+					eventEl.tabIndex = 0;
+
+					const summary = document.createElement("div");
+					summary.className = "event-summary";
+
+					const timeEl = document.createElement("time");
+					timeEl.textContent = r.time;
+
+					const bar = document.createElement("i");
+					bar.className = "event-bar";
+					bar.setAttribute("aria-hidden", "true");
+
+					const copy = document.createElement("div");
+					copy.className = "event-copy";
+
+					const meta = document.createElement("small");
+					meta.className = "event-meta";
+					const startedSpan = document.createElement("span");
+					startedSpan.textContent = `Started ${r.started}`;
+					const chevron = document.createElement("span");
+					chevron.className = "event-chevron";
+					chevron.setAttribute("aria-hidden", "true");
+					chevron.textContent = "▾";
+					meta.append(startedSpan, chevron);
+
+					const title = document.createElement("b");
+					title.textContent = "Time for a break";
+
+					copy.append(meta, title);
+					summary.append(timeEl, bar, copy);
+
+					const detailsWrap = document.createElement("div");
+					detailsWrap.className = "event-details-wrap";
+					const details = document.createElement("dl");
+					details.className = "event-details";
+					details.append(
+						createDetailRow("Started", r.started),
+						createDetailRow("Got up", r.got_up),
+						createDetailRow("Sat down", r.sat_down),
+					);
+					detailsWrap.appendChild(details);
+
+					eventEl.append(summary, detailsWrap);
+					dayEl.appendChild(eventEl);
+				}
+
+				container.appendChild(dayEl);
+			}
+		}
+
+		async function pollDashboardData() {
+			try {
+				const response = await fetch("/api/dashboard-data");
+				if (!response.ok) return;
+				const data = await response.json();
+
+				const latestSessionEl = document.getElementById("latest-session-text");
+				if (latestSessionEl) {
+					latestSessionEl.textContent = data.latest_session
+						? `Session #${data.latest_session.id} — Started: ${data.latest_session.start_time} (Status: ${data.latest_session.status})`
+						: "No desk sessions recorded yet";
+				}
+
+				const minutesEl = document.getElementById("minutes-tracked");
+				if (minutesEl) minutesEl.textContent = `${data.minutes_tracked} m`;
+
+				const breaksEl = document.getElementById("breaks-completed");
+				if (breaksEl) breaksEl.textContent = String(data.breaks_completed);
+
+				const nextRemindersKey = JSON.stringify(data.reminder_days);
+				if (nextRemindersKey !== lastRemindersKey) {
+					lastRemindersKey = nextRemindersKey;
+					renderReminders(data.reminder_days);
+				}
+			} catch (error) {
+				// Ignore transient polling errors
+			}
+		}
+
 		updateDashboardDateTime();
 		setInterval(pollDashboardSensorStatus, 1000);
 		pollDashboardSensorStatus();
 		setInterval(pollTimer, 1000);
 		pollTimer();
+		setInterval(pollDashboardData, 2000);
+		pollDashboardData();
 	</script>
 </body>
 
